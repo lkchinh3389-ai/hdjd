@@ -1,16 +1,25 @@
-ProxyTester/
-├─ .github/workflows/build-apk.yml
-├─ settings.gradle.kts, build.gradle.kts, gradle.properties
-└─ app/
-   ├─ build.gradle.kts            (minSdk 23, targetSdk 25, Kotlin, không phụ thuộc thư viện ngoài)
-   └─ src/main/
-      ├─ AndroidManifest.xml
-      ├─ assets/                  (đặt binary `redsocks` ở đây cho chế độ 2)
-      ├─ res/layout/activity_main.xml
-      └─ java/com/lab/proxytester/
-         ├─ MainActivity.kt       UI: Host, Port, User/Pass, loại proxy, Bật/Tắt, trạng thái, IP đầu ra
-         ├─ Cfg.kt                lưu cấu hình
-         ├─ Root.kt               chạy lệnh qua `su`
-         ├─ LocalProxy.kt         proxy HTTP cục bộ, chuyển tiếp lên SOCKS5/HTTP (có auth)
-         ├─ ProxyService.kt       foreground service cho chế độ 1
-         └─ Transparent.kt        redsocks + iptables cho chế độ 2
+name: Build APK
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.5
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk

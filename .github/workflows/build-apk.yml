@@ -5,213 +5,38 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      # Nếu repo chưa có source thì tự sinh toàn bộ project ngay trong workflow
-      - name: Generate project (chỉ khi repo chưa có settings.gradle.kts)
-        if: ${{ hashFiles('settings.gradle.kts') == '' }}
-        shell: bash
+      - name: Giai nen source tu ProxyTester.zip
         run: |
-          set -e
-          cat > settings.gradle.kts <<'__EOF__'
-          pluginManagement {
-              repositories { google(); mavenCentral(); gradlePluginPortal() }
-          }
-          dependencyResolutionManagement {
-              repositories { google(); mavenCentral() }
-          }
-          rootProject.name = "ProxyTester"
-          include(":app")
-          __EOF__
-          cat > build.gradle.kts <<'__EOF__'
-          plugins {
-              id("com.android.application") version "8.2.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.22" apply false
-          }
-          __EOF__
-          cat > gradle.properties <<'__EOF__'
-          org.gradle.jvmargs=-Xmx2g
-          kotlin.code.style=official
-          __EOF__
-          mkdir -p app
-          cat > app/build.gradle.kts <<'__EOF__'
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
+          if [ ! -f settings.gradle.kts ]; then
+            unzip -q ProxyTester.zip
+            rm -rf ProxyTester/.github
+            cp -a ProxyTester/. .
+          fi
+          ls
 
-          android {
-              namespace = "com.lab.proxytester"
-              compileSdk = 34
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
 
-              defaultConfig {
-                  applicationId = "com.lab.proxytester"
-                  minSdk = 23
-                  targetSdk = 25   // lab app: tránh các hạn chế nền/cleartext của Android mới
-                  versionCode = 1
-                  versionName = "1.0"
-              }
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions { jvmTarget = "17" }
-          }
-          __EOF__
-          mkdir -p app/src/main
-          cat > app/src/main/AndroidManifest.xml <<'__EOF__'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.5
 
-              <application
-                  android:label="Proxy Tester"
-                  android:usesCleartextTraffic="true"
-                  android:allowBackup="false">
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
 
-                  <activity android:name=".MainActivity" android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-
-                  <service android:name=".ProxyService" android:exported="false" />
-              </application>
-          </manifest>
-          __EOF__
-          mkdir -p app/src/main/res/layout
-          cat > app/src/main/res/layout/activity_main.xml <<'__EOF__'
-          <?xml version="1.0" encoding="utf-8"?>
-          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-              android:layout_width="match_parent"
-              android:layout_height="match_parent"
-              android:fillViewport="true">
-
-              <LinearLayout
-                  android:layout_width="match_parent"
-                  android:layout_height="wrap_content"
-                  android:orientation="vertical"
-                  android:padding="16dp">
-
-                  <EditText android:id="@+id/host" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:hint="Host / IP" android:inputType="textUri" android:singleLine="true" />
-                  <EditText android:id="@+id/port" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:hint="Port" android:inputType="number" android:singleLine="true" />
-                  <EditText android:id="@+id/user" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:hint="Username (tuỳ chọn)" android:singleLine="true" />
-                  <EditText android:id="@+id/pass" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:hint="Password (tuỳ chọn)" android:inputType="textPassword" android:singleLine="true" />
-
-                  <RadioGroup android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:orientation="horizontal" android:layout_marginTop="8dp">
-                      <RadioButton android:id="@+id/rbSocks" android:layout_width="wrap_content"
-                          android:layout_height="wrap_content" android:text="SOCKS5" android:checked="true" />
-                      <RadioButton android:id="@+id/rbHttp" android:layout_width="wrap_content"
-                          android:layout_height="wrap_content" android:text="HTTP" />
-                  </RadioGroup>
-
-                  <RadioGroup android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:orientation="vertical" android:layout_marginTop="8dp">
-                      <RadioButton android:id="@+id/rbLocal" android:layout_width="wrap_content"
-                          android:layout_height="wrap_content" android:checked="true"
-                          android:text="Global HTTP proxy (root, không cần binary phụ)" />
-                      <RadioButton android:id="@+id/rbTransp" android:layout_width="wrap_content"
-                          android:layout_height="wrap_content"
-                          android:text="Transparent: iptables + redsocks (mọi TCP)" />
-                  </RadioGroup>
-
-                  <Button android:id="@+id/toggle" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:layout_marginTop="12dp" android:text="BẬT" />
-                  <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:layout_marginTop="12dp" android:textSize="16sp" android:text="● Đã tắt" />
-                  <TextView android:id="@+id/ip" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:layout_marginTop="4dp" android:textSize="16sp" android:text="IP đầu ra: -" />
-                  <Button android:id="@+id/check" android:layout_width="match_parent" android:layout_height="wrap_content"
-                      android:text="Kiểm tra IP đầu ra" />
-              </LinearLayout>
-          </ScrollView>
-          __EOF__
-          mkdir -p app/src/main/java/com/lab/proxytester
-          cat > app/src/main/java/com/lab/proxytester/Cfg.kt <<'__EOF__'
-          package com.lab.proxytester
-
-          import android.content.Context
-
-          /** type: "socks5" | "http"   mode: "local" | "transparent" */
-          data class Cfg(
-              val host: String, val port: Int, val type: String,
-              val user: String, val pass: String, val mode: String
-          ) {
-              fun save(ctx: Context) {
-                  ctx.getSharedPreferences("cfg", 0).edit()
-                      .putString("host", host).putInt("port", port).putString("type", type)
-                      .putString("user", user).putString("pass", pass).putString("mode", mode).apply()
-              }
-
-              companion object {
-                  fun load(ctx: Context): Cfg {
-                      val p = ctx.getSharedPreferences("cfg", 0)
-                      return Cfg(
-                          p.getString("host", "") ?: "", p.getInt("port", 1080),
-                          p.getString("type", "socks5") ?: "socks5",
-                          p.getString("user", "") ?: "", p.getString("pass", "") ?: "",
-                          p.getString("mode", "local") ?: "local"
-                      )
-                  }
-              }
-          }
-          __EOF__
-          mkdir -p app/src/main/java/com/lab/proxytester
-          cat > app/src/main/java/com/lab/proxytester/Root.kt <<'__EOF__'
-          package com.lab.proxytester
-
-          /** Chạy các dòng lệnh trong một phiên `su`. Trả về (exit code của dòng cuối, output). */
-          object Root {
-              fun run(vararg lines: String): Pair<Int, String> = try {
-                  val p = ProcessBuilder("su").redirectErrorStream(true).start()
-                  p.outputStream.bufferedWriter().use { w ->
-                      lines.forEach { w.write(it + "\n") }
-                      w.write("exit\n")
-                  }
-                  val out = p.inputStream.bufferedReader().readText().trim()
-                  p.waitFor() to out
-              } catch (e: Exception) {
-                  -1 to (e.message ?: "su error")
-              }
-          }
-          __EOF__
-          mkdir -p app/src/main/java/com/lab/proxytester
-          cat > app/src/main/java/com/lab/proxytester/LocalProxy.kt <<'__EOF__'
-          package com.lab.proxytester
-
-          import android.util.Base64
-          import java.io.*
-          import java.net.*
-          import java.util.concurrent.Executors
-
-          /**
-           * HTTP proxy cục bộ (127.0.0.1:PORT) nhận CONNECT / HTTP thường từ hệ thống,
-           * rồi chuyển tiếp qua upstream SOCKS5 hoặc HTTP proxy (có/không auth).
-           */
-          class LocalProxy(private val c: Cfg) {
-              companion object { const val PORT = 8118 }
-
-              private var server: ServerSocket? = null
-              private val pool = Executors.newCachedThreadPool()
-
-              fun start() {
-                  val s = ServerSocket().apply {
-                      reuseAddress = true
-                      bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error              bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT))
                   }
                   server = s
                   pool.execute {
